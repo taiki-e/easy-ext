@@ -1,0 +1,7 @@
+error: this relaxed bound is not permitted here
+ --> tests/ui/maybe-2.rs:9:11
+  |
+9 |     Self: ?Sized,
+  |           ^^^^^^
+  |
+  = note: in this context, relaxed bounds are only allowed on type parameters defined on the closest item
