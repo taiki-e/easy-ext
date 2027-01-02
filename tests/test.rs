@@ -931,3 +931,87 @@ fn arbitrary_self_types() {
     Rc::new(String::default()).recv_rc_mut();
     Box::pin(String::default()).recv_pin_box();
 }
+
+// https://github.com/taiki-e/easy-ext/issues/45
+#[deny(missing_docs)]
+mod inner_docs_missing_docs {
+    use easy_ext::ext;
+
+    #[ext(DocExt)]
+    pub impl i32 {
+        //! Extension trait with inner doc comment.
+
+        /// Square the number.
+        fn doc_square(self) -> Self {
+            self * self
+        }
+    }
+
+    /// Verify the documented extension trait method.
+    pub fn check() -> i32 {
+        4_i32.doc_square()
+    }
+}
+
+// https://github.com/taiki-e/easy-ext/issues/45
+#[test]
+fn inner_attrs() {
+    #[ext]
+    impl i32 {
+        //! Square the number
+
+        fn square(self) -> Self {
+            self * self
+        }
+    }
+
+    assert_eq!(3_i32.square(), 9);
+
+    #[ext]
+    impl i32 {
+        /*! Block inner doc comment */
+
+        fn cube(self) -> Self {
+            self * self * self
+        }
+    }
+
+    assert_eq!(2_i32.cube(), 8);
+
+    #[ext]
+    #[allow(clippy::mixed_attributes_style)]
+    /// Outer doc comment
+    impl i32 {
+        //! First line of inner doc comment
+        //! Second line of inner doc comment
+        #![allow(unused)]
+
+        fn double(self) -> Self {
+            let unused = 0;
+            self * 2
+        }
+    }
+
+    assert_eq!(5_i32.double(), 10);
+
+    #[ext]
+    impl i32 {
+        #![cfg_attr(all(), allow(unused))]
+
+        fn triple(self) -> Self {
+            let unused = 0;
+            self * 3
+        }
+    }
+
+    assert_eq!(5_i32.triple(), 15);
+
+    struct Empty;
+
+    #[ext]
+    impl Empty {
+        //! Empty impl block with only an inner doc comment
+    }
+
+    assert_eq!(inner_docs_missing_docs::check(), 16);
+}
