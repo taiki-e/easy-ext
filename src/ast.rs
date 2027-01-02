@@ -128,11 +128,13 @@ pub(crate) struct PredicateLifetime {
     pub(crate) bounds: Vec<(Lifetime, Option<Punct>)>,
 }
 
-// Outer attribute
+// Outer or inner attribute
 #[derive(Clone)]
 pub(crate) struct Attribute {
     // `#`
     pub(crate) pound_token: Punct,
+    // '!' for inner attribute
+    pub(crate) bang_token: Option<Punct>,
     // `[...]`
     pub(crate) tokens: Group,
     pub(crate) kind: AttributeKind,
@@ -151,6 +153,7 @@ impl Attribute {
     pub(crate) fn new(tokens: Vec<TokenTree>) -> Self {
         Self {
             pound_token: Punct::new('#', Spacing::Alone),
+            bang_token: None,
             tokens: Group::new(Delimiter::Bracket, tokens.into_iter().collect()),
             kind: AttributeKind::Other,
         }
@@ -200,6 +203,7 @@ impl fmt::Display for Visibility {
 
 pub(crate) struct ItemImpl {
     pub(crate) attrs: Vec<Attribute>,
+    pub(crate) inner_attrs: Vec<Attribute>,
     pub(crate) vis: Visibility,
     pub(crate) defaultness: Option<Ident>,
     pub(crate) unsafety: Option<Ident>,
@@ -270,6 +274,7 @@ pub(crate) enum FnArg {
 
 pub(crate) struct ItemTrait {
     pub(crate) attrs: Vec<Attribute>,
+    pub(crate) inner_attrs: Vec<Attribute>,
     pub(crate) vis: Visibility,
     pub(crate) unsafety: Option<Ident>,
     pub(crate) trait_token: Ident,
@@ -386,26 +391,45 @@ pub(crate) mod parsing {
         }
     }
 
+    fn parse_attr_body(
+        input: &mut TokenIter,
+        pound_token: Punct,
+        bang_token: Option<Punct>,
+    ) -> Result<Attribute> {
+        let tokens = input.parse_group(Delimiter::Bracket)?;
+        let mut kind = AttributeKind::Other;
+        let mut iter = TokenIter::new(tokens.stream());
+        if let Some(TokenTree::Ident(i)) = iter.next() {
+            match iter.next() {
+                // ignore #[path ...]
+                Some(TokenTree::Punct(ref p)) if p.as_char() == ':' => {}
+                _ => match &*i.to_string() {
+                    "doc" => kind = AttributeKind::Doc,
+                    "inline" => kind = AttributeKind::Inline,
+                    _ => {}
+                },
+            }
+        }
+
+        Ok(Attribute { pound_token, bang_token, tokens, kind })
+    }
+
     fn parse_attrs(input: &mut TokenIter) -> Result<Vec<Attribute>> {
         let mut attrs = vec![];
         while input.peek_t(&'#') {
             let pound_token = input.parse_punct('#')?;
-            let tokens = input.parse_group(Delimiter::Bracket)?;
-            let mut kind = AttributeKind::Other;
-            let mut iter = TokenIter::new(tokens.stream());
-            if let Some(TokenTree::Ident(i)) = iter.next() {
-                match iter.next() {
-                    // ignore #[path ...]
-                    Some(TokenTree::Punct(ref p)) if p.as_char() == ':' => {}
-                    _ => match &*i.to_string() {
-                        "doc" => kind = AttributeKind::Doc,
-                        "inline" => kind = AttributeKind::Inline,
-                        _ => {}
-                    },
-                }
-            }
+            let attr = parse_attr_body(input, pound_token, None)?;
+            attrs.push(attr);
+        }
+        Ok(attrs)
+    }
 
-            let attr = Attribute { pound_token, tokens, kind };
+    fn parse_inner_attrs(input: &mut TokenIter) -> Result<Vec<Attribute>> {
+        let mut attrs = vec![];
+        while input.peek_t(&'#') && input.peek2_t(&'!') {
+            let pound_token = input.parse_punct('#')?;
+            let bang_token = input.parse_punct('!')?;
+            let attr = parse_attr_body(input, pound_token, Some(bang_token))?;
             attrs.push(attr);
         }
         Ok(attrs)
@@ -846,6 +870,8 @@ pub(crate) mod parsing {
         let brace_token = g.span();
         let content = &mut TokenIter::new(g.stream());
 
+        let inner_attrs = parse_inner_attrs(content)?;
+
         let mut items = vec![];
         while !content.is_empty() {
             items.push(parse_impl_item(content)?);
@@ -853,6 +879,7 @@ pub(crate) mod parsing {
 
         Ok(ItemImpl {
             attrs,
+            inner_attrs,
             vis,
             defaultness,
             unsafety,
@@ -1297,6 +1324,7 @@ pub(crate) mod printing {
     impl ToTokens for Attribute {
         fn to_tokens(&self, tokens: &mut TokenStream) {
             self.pound_token.to_tokens(tokens);
+            self.bang_token.to_tokens(tokens);
             self.tokens.to_tokens(tokens);
         }
     }
@@ -1324,6 +1352,7 @@ pub(crate) mod printing {
             self.generics.to_tokens(tokens);
             self.generics.where_clause.to_tokens(tokens);
             group(self.brace_token, Delimiter::Brace, tokens, &|tokens| {
+                self.inner_attrs.to_tokens(tokens);
                 self.items.to_tokens(tokens);
             });
         }
@@ -1345,6 +1374,7 @@ pub(crate) mod printing {
             self.self_ty.to_tokens(tokens);
             self.generics.where_clause.to_tokens(tokens);
             group(self.brace_token, Delimiter::Brace, tokens, &|tokens| {
+                self.inner_attrs.to_tokens(tokens);
                 self.items.to_tokens(tokens);
             });
         }

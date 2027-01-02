@@ -459,6 +459,8 @@ fn trait_from_impl(item: &mut ItemImpl, trait_name: Ident) -> Result<ItemTrait> 
 
     let mut attrs = item.attrs.clone();
     find_remove(&mut item.attrs, AttributeKind::Doc); // https://github.com/taiki-e/easy-ext/issues/20
+    let inner_attrs = item.inner_attrs.clone();
+    find_remove(&mut item.inner_attrs, AttributeKind::Doc); // https://github.com/taiki-e/easy-ext/issues/20
     attrs.push(Attribute::new(vec![
         TokenTree::Ident(Ident::new("allow", Span::call_site())),
         TokenTree::Group(Group::new(
@@ -473,6 +475,7 @@ fn trait_from_impl(item: &mut ItemImpl, trait_name: Ident) -> Result<ItemTrait> 
 
     Ok(ItemTrait {
         attrs,
+        inner_attrs,
         // priority: impl-level visibility > assoc-item-level visibility > inherited visibility
         vis: impl_vis.unwrap_or_else(|| assoc_vis.unwrap_or(Visibility::Inherited)),
         unsafety: item.unsafety.clone(),
